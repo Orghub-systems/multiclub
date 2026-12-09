@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.50';
+  window.APP_BUILD = 'APP v3.51';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -32253,16 +32253,30 @@ async function adminOpenPlatnosciZawodnikowView() {
     const visibleFresh = {
       ...fresh,
       items: (Array.isArray(fresh.items) ? fresh.items : [])
-        .map(item => ({
-          ...item,
+        .map(item => {
+          const backendCurrentActive =
+            item?.currentActive === true
+              ? true
+              : item?.currentActive === false
+                ? false
+                : null;
 
-          // Źródłem prawdy jest BIEŻĄCY stan listy aktywnych zawodników.
-          // Nie dziedziczymy starego isInactive=true z wcześniejszego stanu konta.
-          isInactive:
-            !activeNumbers.has(
+          const fallbackActive =
+            activeNumbers.has(
               String(item?.numer || "").trim()
-            )
-        }))
+            );
+
+          return {
+            ...item,
+
+            // Najpierw używamy bieżącego statusu z tego samego rekordu member_id,
+            // który jest przypisany do należności. Numer jest tylko fallbackiem.
+            isInactive:
+              backendCurrentActive !== null
+                ? !backendCurrentActive
+                : !fallbackActive
+          };
+        })
     };
 
     // Nie ukrywamy zaległości po usunięciu/dezaktywacji zawodnika.
