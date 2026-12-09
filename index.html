@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.49';
+  window.APP_BUILD = 'APP v3.50';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -32255,8 +32255,10 @@ async function adminOpenPlatnosciZawodnikowView() {
       items: (Array.isArray(fresh.items) ? fresh.items : [])
         .map(item => ({
           ...item,
+
+          // Źródłem prawdy jest BIEŻĄCY stan listy aktywnych zawodników.
+          // Nie dziedziczymy starego isInactive=true z wcześniejszego stanu konta.
           isInactive:
-            item?.isInactive === true ||
             !activeNumbers.has(
               String(item?.numer || "").trim()
             )
