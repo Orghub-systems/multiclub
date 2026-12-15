@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.51';
+  window.APP_BUILD = 'APP v3.52';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -17339,49 +17339,82 @@ async function wypiszSie(id) {
   const btn =
     document.getElementById(`wypisz-${id}`) ||
     document.getElementById(`btn-${id}`);
- 
+
   const zapiszBtn = document.getElementById(`btn-${id}`);
   const box = document.getElementById(`zapisani-${id}`);
- 
+
   const isPowolanie = isPowolanieEventLocal_(id);
- 
+
   if (btn) btn.classList.add("loading");
- 
+
   try {
-    const r = await apiClubGet("wypisz", { numer: numerZalogowanego, treningId: id });
- 
-    if (r && r.ok) {
-      if (isPowolanie || r.resigned === true) {
-        updatePowolanieUiLocal_(id, "declined");
- 
-        return;
-      }
- 
-      if (zapiszBtn) {
-        zapiszBtn.innerText = "Zapisz się";
-        zapiszBtn.disabled = false;
-        zapiszBtn.setAttribute(
-          "onclick",
-          `zapiszSie('${id}')`
-        );
-      }
+    const r = await apiClubPost({
+      action: "wypisz",
+      numer: numerZalogowanego,
+      treningId: id
+    });
 
-      if (box && !box.classList.contains("hidden")) {
-        await odswiezListeZapisanych(id);
-      }
-
+    if (!r || r.ok !== true) {
+      alert((r && (r.message || r.error)) ? (r.message || r.error) : "Nie udało się wypisać.");
       return;
     }
- 
-    alert((r && r.message) ? r.message : "Nie udało się wypisać.");
- 
+
+    if (isPowolanie || r.resigned === true) {
+      if (String(r.status || "").toLowerCase() !== "declined") {
+        throw new Error("Backend nie potwierdził rezygnacji z powołania.");
+      }
+
+      updatePowolanieUiLocal_(id, "declined");
+      return;
+    }
+
+    // Dla zwykłego wydarzenia UI zmieniamy dopiero po twardym
+    // potwierdzeniu z serwera, że rekord udziału ma status cancelled.
+    if (String(r.status || "").toLowerCase() !== "cancelled") {
+      throw new Error("Backend nie potwierdził wypisania z wydarzenia.");
+    }
+
+    // Dodatkowa weryfikacja świeżym odczytem serwera.
+    const fresh = await apiClubGet(
+      "treningi",
+      {
+        grupa: grupaZalogowanego,
+        numer: numerZalogowanego,
+        _ts: Date.now()
+      }
+    );
+
+    const freshEvent = (Array.isArray(fresh) ? fresh : [])
+      .find(ev => String(ev?.id || "") === String(id));
+
+    if (freshEvent && freshEvent.zapisany === true) {
+      throw new Error("Wypisanie nie zostało zapisane w bazie.");
+    }
+
+    if (zapiszBtn) {
+      zapiszBtn.innerText = "Zapisz się";
+      zapiszBtn.disabled = false;
+      zapiszBtn.setAttribute(
+        "onclick",
+        `zapiszSie('${id}')`
+      );
+    }
+
+    if (box && !box.classList.contains("hidden")) {
+      await odswiezListeZapisanych(id);
+    }
+
+    if (Array.isArray(fresh)) {
+      renderTreningi(fresh);
+    }
+
   } catch (err) {
-    alert("Błąd połączenia: " + err);
+    alert("❌ " + (err?.message || err));
   } finally {
     if (btn) btn.classList.remove("loading");
   }
 }
-  
+
 async function odswiezListeZapisanych(id) {
   const box = document.getElementById(`zapisani-${id}`);
   if (!box) return;
