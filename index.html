@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.53';
+  window.APP_BUILD = 'APP v3.54';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -24491,10 +24491,11 @@ async function ensurePowolaniPlayersLoaded_() {
   function normalizePlayers_(lista) {
     return (Array.isArray(lista) ? lista : [])
       .map(z => ({
-        nr: String(z?.nr || "").trim(),
+        memberId: String(z?.memberId || z?.member_id || "").trim(),
+        nr: String(z?.numerWidoczny || z?.visibleNumber || z?.nr || "").trim(),
         nazwisko: String(z?.nazwisko || "").trim()
       }))
-      .filter(z => z.nr && z.nazwisko)
+      .filter(z => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(z.memberId) && z.nazwisko)
       .sort((a, b) => Number(a.nr) - Number(b.nr));
   }
 
@@ -24552,7 +24553,7 @@ function syncPowolaniUi_(target) {
   if (previewEl) {
     const cache = Array.isArray(window.__powolaniPlayersCache) ? window.__powolaniPlayersCache : [];
     const labels = nums.map(nr => {
-      const found = cache.find(p => String(p.nr) === String(nr));
+      const found = cache.find(p => String(p.memberId) === String(nr));
       return found ? `${found.nazwisko} (#${found.nr})` : `#${nr}`;
     });
 
@@ -24593,7 +24594,7 @@ function renderPowolaniPopupList_() {
   }
 
   listEl.innerHTML = cache.map(p => {
-    const checked = setRef.has(String(p.nr)) ? "checked" : "";
+    const checked = setRef.has(String(p.memberId)) ? "checked" : "";
     const searchText = `${p.nazwisko} ${p.nr}`.toLowerCase();
 
     return `
@@ -24608,7 +24609,7 @@ function renderPowolaniPopupList_() {
         <input
           type="checkbox"
           class="powolaniChk"
-          value="${esc(p.nr)}"
+          value="${esc(p.memberId)}"
           ${checked}
           style="transform:scale(1.25);"
         >
@@ -26832,7 +26833,7 @@ async function trainerShowEditPopup(miesiac, col5) {
       const powolaniRaw = Array.isArray(details.powolani)
         ? details.powolani
             .map(x => {
-              if (x && typeof x === "object") return String(x.numer || x.nr || "").trim();
+              if (x && typeof x === "object") return String(x.memberId || x.member_id || x.numer || x.nr || "").trim();
               return String(x || "").trim();
             })
             .filter(Boolean)
