@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.60';
+  window.APP_BUILD = 'APP v3.61';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -22876,7 +22876,8 @@ function trainerLineupResetShare_() {
 
 function trainerLineupDraftKey_(eventId) {
   return [
-    "orghub.lineup.frontDraft.v1",
+    "orghub.lineup.frontDraft.v2",
+    canonicalSessionMemberId_(loadAppSession_()),
     String(clubId || "").toLowerCase(),
     String(eventId || "")
   ].join(".");
@@ -22928,6 +22929,8 @@ function trainerLineupNormalizePlayers_(lista) {
   (Array.isArray(lista) ? lista : []).forEach((item, index) => {
     const name = String(item?.nazwisko || item?.name || "").trim();
     const number = String(
+      item?.visibleNumber ??
+      item?.numerWidoczny ??
       item?.numer ??
       item?.nr ??
       item?.number ??
@@ -22936,7 +22939,8 @@ function trainerLineupNormalizePlayers_(lista) {
 
     if (!name) return;
 
-    const id = number || `name-${name.toLowerCase()}-${index}`;
+    const id = canonicalSessionMemberId_(item);
+    if (!id) return;
     if (seen.has(id)) return;
     seen.add(id);
 
