@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.59';
+  window.APP_BUILD = 'APP v3.60';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -9240,12 +9240,17 @@ function isFinancialAction_(action) {
 }
 function financialRequest_(action, params) {
   const stats = ["statystyki","statystykiSezony","statystykiMiesiacDni"].includes(action);
-  if (!isFinancialAction_(action) && !stats) return {params,headers:{}};
+  const events = ["treningi","treningiZapisy","treningiMeta","zapisani","zapisz","wypisz","dodajWydarzenie","edytujWydarzenie","usunWydarzenie","wydarzenieDetails","treningiTrener","treningiTrenerArchiwalneMiesiace","treningiTrenerArchiwalne","getTrenerzy","listaZawodnikow"].includes(action);
+  if (!isFinancialAction_(action) && !stats && !events) return {params,headers:{}};
   const session = loadAppSession_();
   const token = String(session?.sessionToken || "").trim();
   if (!token) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
   const next = {...params};
-  if (stats) {
+  if (["treningi","treningiZapisy","zapisz","wypisz"].includes(action)) {
+    const id = canonicalSessionMemberId_(session);
+    if (!id) throw new Error("Brak UUID sesji.");
+    next.memberId = id;
+  } else if (stats) {
     const nr = String(next.numer || next.login || next.nr || "").trim();
     const ids = new Set();
     const add = row => { if (String(row?.nr || row?.numer || "").trim() === nr) { const id = canonicalSessionMemberId_(row); if (id) ids.add(id); } };
@@ -17032,13 +17037,7 @@ async function odrzucPowolanie_(id) {
 
   try {
     const r =
-      await apiClubGet(
-        "wypisz",
-        {
-          numer: numerZalogowanego,
-          treningId: id
-        }
-      );
+      await apiClubPost({action:"wypisz",numer:numerZalogowanego,treningId:id});
 
     if (r && r.ok) {
       updatePowolanieUiLocal_(
@@ -17362,7 +17361,7 @@ async function zapiszSie(id) {
   btn.classList.add("loading");
  
   try {
-    const r = await apiClubGet("zapisz", { numer: numerZalogowanego, treningId: id });
+    const r = await apiClubPost({ action:"zapisz", numer: numerZalogowanego, treningId: id });
  
     if (r && r.ok) {
       if (isPowolanie || r.accepted === true) {
