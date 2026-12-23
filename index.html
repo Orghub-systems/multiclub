@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.55';
+  window.APP_BUILD = 'APP v3.56';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -8859,6 +8859,11 @@ function clearAppSession_() {
     localStorage.removeItem(ORGHUB_SESSION_KEY);
     window.currentMemberId = "";
     window.__platnosciCache = null;
+    window.__adminCache = {};
+    window.__adminPlayersListCache = [];
+    window.__trainerPlayersListCache = [];
+    window.__adminSelectedMemberId = "";
+    window.__trainerSelectedMemberId = "";
     window.__prefetch = { t: 0, platnosciP: null, treningiP: null, statystykiP: null };
   } catch (e) {
     console.warn("clearAppSession_ error", e);
@@ -9203,8 +9208,33 @@ window.activateClub_ = async function(payload = {}) {
 };
 
 // GET do API klubu z clubId
+function rosterTargetParams_(action, params) {
+  const actions = new Set(["adminPlayerInfo","adminGrupy","adminSetAppAccess","adminSetGrupy","trainerSetPlayerVisibleNumber","trainerSetPlayerMedicalExam","trainerPlayerMedicalExam"]);
+  if (!actions.has(action)) return params;
+  const explicit = canonicalSessionMemberId_(params);
+  if (explicit) return {...params, memberId: explicit};
+  const nr = String(params.numer || params.loginId || params.login || "").trim();
+  if (!nr) throw new Error("Brak identyfikatora zawodnika.");
+  const candidates = new Set();
+  const add = (row) => {
+    if (String(row?.nr || row?.numer || "").trim() !== nr) return;
+    const id = canonicalSessionMemberId_(row);
+    if (id) candidates.add(id);
+  };
+  for (const list of [window.__adminPlayersListCache, window.__trainerPlayersListCache]) {
+    if (Array.isArray(list)) list.forEach(add);
+  }
+  if (nr === String(window.__adminSelectedNr || "").trim()) add({nr,memberId:window.__adminSelectedMemberId});
+  if (nr === String(window.__trainerSelectedNr || "").trim()) add({nr,memberId:window.__trainerSelectedMemberId});
+  const session = loadAppSession_();
+  if (session?.role === "zawodnik" && nr === String(session.loginId || "").trim()) add({nr,memberId:session.memberId});
+  if (candidates.size !== 1) throw new Error("Brak jednoznacznego UUID zawodnika. Odśwież listę.");
+  return {...params,memberId:[...candidates][0]};
+}
+
 async function apiClubGet(action, params = {}) {
   requireClubId();
+  params = rosterTargetParams_(action, params);
 
   const startedAt = performance.now();
 
@@ -9388,6 +9418,7 @@ async function apiClubPost(payload = {}) {
 
   const startedAt = performance.now();
   const actionName = String(payload?.action || payload?.mode || "POST").trim();
+  payload = rosterTargetParams_(actionName, payload);
 
   const body = new URLSearchParams();
   body.set("clubId", String(clubId));
@@ -18549,7 +18580,8 @@ async function trainerPokazZawodnicy() {
 
         trainerOpenZawodnik_(
           String(z.nr || "").trim(),
-          String(z.nazwisko || "").trim()
+          String(z.nazwisko || "").trim(),
+          z.memberId || z.member_id
         );
       };
     });
@@ -18609,7 +18641,10 @@ function setTrainerZawodnikViewBusy_(busy, text) {
   }
 }
   
-async function trainerOpenZawodnik_(nr, nazwisko) {
+async function trainerOpenZawodnik_(nr, nazwisko, memberId) {
+  window.__trainerSelectedMemberId = canonicalSessionMemberId_({memberId});
+  if (!window.__trainerSelectedMemberId) { alert("Odśwież listę zawodników: brak UUID."); return; }
+  window.__adminSelectedMemberId = window.__trainerSelectedMemberId;
   window.__trainerSelectedNr = String(nr || "").trim();
   window.__trainerSelectedNazwisko = String(nazwisko || "").trim();
 
@@ -27168,7 +27203,7 @@ async function adminPokazZawodnikow() {
              data-admin-player-nr="${nr}"
              data-admin-player-id="${memberId}"
              style="text-align:left; cursor:pointer;"
-             onclick="adminOpenZawodnik('${nr}','${nazwSafe}','${joinDateSafe}')">
+             onclick="adminOpenZawodnik('${nr}','${nazwSafe}','${joinDateSafe}','${memberId}')">
 
           <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px;">
             <div style="min-width:0;">
@@ -28145,7 +28180,9 @@ async function adminDeleteSelectedTrainer() {
   await adminDeleteTrainerByRow_(trener.row, trener.nazwisko);
 }
   
-async function adminOpenZawodnik(nr, nazwisko, joinDate) {
+async function adminOpenZawodnik(nr, nazwisko, joinDate, memberId) {
+  window.__adminSelectedMemberId = canonicalSessionMemberId_({memberId});
+  if (!window.__adminSelectedMemberId) { alert("Odśwież listę zawodników: brak UUID."); return; }
   window.__adminSelectedNr = String(nr || "").trim();
   window.__adminSelectedNazwisko = String(nazwisko || "").trim();
   window.__adminSelectedJoinDate = String(joinDate || "").trim();
