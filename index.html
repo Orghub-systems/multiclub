@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.56';
+  window.APP_BUILD = 'APP v3.57';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -8861,6 +8861,8 @@ function clearAppSession_() {
     window.__platnosciCache = null;
     window.__adminCache = {};
     window.__adminPlayersListCache = [];
+    window.__adminPlatnosciZawodnikowCache = [];
+    window.__adminLastPaymentsRes = null;
     window.__trainerPlayersListCache = [];
     window.__adminSelectedMemberId = "";
     window.__trainerSelectedMemberId = "";
@@ -9185,7 +9187,7 @@ async function apiCorePost(payload = {}) {
   // DIAG_END
 
   const body = new URLSearchParams({ ...payload });
-  const res = await fetch(CORE_URL, { method: "POST", body });
+  const res = await fetch(CORE_URL, { method: "POST", body, headers: financial.headers });
 
   // DIAG_START: Panel 2 / CORE response diagnostics
   const contentType = res.headers.get("content-type") || "";
@@ -9232,9 +9234,42 @@ function rosterTargetParams_(action, params) {
   return {...params,memberId:[...candidates][0]};
 }
 
+function isFinancialAction_(action) {
+  return /^(adminPaymentList|system_przelewy_)/.test(action) || new Set(["platnosci","platnosciAdmin","adminGetRozliczanie","adminSetRozliczanie","adminConfirmPlatnosc","adminMarkZwolnionyPlatnosc","adminListaZaleglosciPlatnosci","adminCloseArchivePaymentsScan","adminSendPaymentReminder","adminCancelCharge","adminSaveClubPaymentSettings","adminGetClubPaymentSettings"]).has(action);
+}
+function financialRequest_(action, params) {
+  if (!isFinancialAction_(action)) return {params,headers:{}};
+  const session = loadAppSession_();
+  const token = String(session?.sessionToken || "").trim();
+  if (!token) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
+  const next = {...params};
+  if (action === "platnosci") {
+    const id = canonicalSessionMemberId_(session);
+    if (!id) throw new Error("Brak UUID sesji. Zaloguj się ponownie.");
+    next.memberId = id;
+  } else if (["platnosciAdmin","adminGetRozliczanie","adminSetRozliczanie","adminConfirmPlatnosc","adminMarkZwolnionyPlatnosc"].includes(action)) {
+    const nr = String(next.numer || next.login || next.nr || "").trim();
+    const ids = new Set();
+    const explicit = canonicalSessionMemberId_(next);
+    if (explicit) ids.add(explicit);
+    const add = row => {
+      if (String(row?.nr || row?.numer || "").trim() !== nr) return;
+      const id = canonicalSessionMemberId_(row);
+      if (id) ids.add(id);
+    };
+    for (const list of [window.__adminPlayersListCache,window.__adminPlatnosciZawodnikowCache]) if (Array.isArray(list)) list.forEach(add);
+    if (nr === String(window.__adminSelectedNr || "").trim()) add({nr,memberId:window.__adminSelectedMemberId});
+    if (ids.size > 1) throw new Error("Niejednoznaczne UUID zawodnika. Odśwież listę.");
+    if (ids.size === 1) next.memberId = [...ids][0];
+  }
+  return {params:next,headers:{Authorization:"Bearer "+token}};
+}
+
 async function apiClubGet(action, params = {}) {
   requireClubId();
   params = rosterTargetParams_(action, params);
+  const financial = financialRequest_(action, params);
+  params = financial.params;
 
   const startedAt = performance.now();
 
@@ -9244,12 +9279,11 @@ async function apiClubGet(action, params = {}) {
   Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v ?? ""));
 
   try {
-    const res = await fetch(url.toString(), { cache: "no-store" });
+    const res = await fetch(url.toString(), { cache: "no-store", headers: financial.headers });
     const json = await res.json();
 
     const ms = Math.round(performance.now() - startedAt);
     console.log(`[API GET] ${action} | ${ms} ms`, {
-      params,
       ok: res.ok,
       status: res.status
     });
@@ -9258,7 +9292,6 @@ async function apiClubGet(action, params = {}) {
   } catch (e) {
     const ms = Math.round(performance.now() - startedAt);
     console.error(`[API GET] ${action} | ${ms} ms | ERROR`, {
-      params,
       error: e?.message || e
     });
     throw e;
@@ -9419,6 +9452,8 @@ async function apiClubPost(payload = {}) {
   const startedAt = performance.now();
   const actionName = String(payload?.action || payload?.mode || "POST").trim();
   payload = rosterTargetParams_(actionName, payload);
+  const financial = financialRequest_(actionName, payload);
+  payload = financial.params;
 
   const body = new URLSearchParams();
   body.set("clubId", String(clubId));
@@ -9446,7 +9481,6 @@ async function apiClubPost(payload = {}) {
 
     const ms = Math.round(performance.now() - startedAt);
     console.log(`[API POST] ${actionName} | ${ms} ms`, {
-      payload,
       ok: res.ok,
       status: res.status
     });
@@ -9455,7 +9489,6 @@ async function apiClubPost(payload = {}) {
   } catch (e) {
     const ms = Math.round(performance.now() - startedAt);
     console.error(`[API POST] ${actionName} | ${ms} ms | ERROR`, {
-      payload,
       error: e?.message || e
     });
     throw e;
