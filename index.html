@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.58';
+  window.APP_BUILD = 'APP v3.59';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -9239,12 +9239,30 @@ function isFinancialAction_(action) {
   return /^(adminPaymentList|system_przelewy_)/.test(action) || new Set(["platnosci","platnosciAdmin","adminGetRozliczanie","adminSetRozliczanie","adminConfirmPlatnosc","adminMarkZwolnionyPlatnosc","adminListaZaleglosciPlatnosci","adminCloseArchivePaymentsScan","adminSendPaymentReminder","adminCancelCharge","adminSaveClubPaymentSettings","adminGetClubPaymentSettings"]).has(action);
 }
 function financialRequest_(action, params) {
-  if (!isFinancialAction_(action)) return {params,headers:{}};
+  const stats = ["statystyki","statystykiSezony","statystykiMiesiacDni"].includes(action);
+  if (!isFinancialAction_(action) && !stats) return {params,headers:{}};
   const session = loadAppSession_();
   const token = String(session?.sessionToken || "").trim();
   if (!token) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
   const next = {...params};
-  if (action === "platnosci") {
+  if (stats) {
+    const nr = String(next.numer || next.login || next.nr || "").trim();
+    const ids = new Set();
+    const add = row => { if (String(row?.nr || row?.numer || "").trim() === nr) { const id = canonicalSessionMemberId_(row); if (id) ids.add(id); } };
+    if (session.role === "zawodnik" || session.role === "player") {
+      const id = canonicalSessionMemberId_(session);
+      if (!id) throw new Error("Brak UUID sesji.");
+      next.memberId = id;
+    } else {
+      const explicit = canonicalSessionMemberId_(next);
+      if (explicit) ids.add(explicit);
+      for (const list of [window.__adminPlayersListCache,window.__trainerPlayersListCache]) if (Array.isArray(list)) list.forEach(add);
+      add({nr:window.__adminSelectedNr,memberId:window.__adminSelectedMemberId});
+      add({nr:window.__trainerSelectedNr,memberId:window.__trainerSelectedMemberId});
+      if (ids.size !== 1) throw new Error("Brak jednoznacznego UUID zawodnika. Odśwież listę.");
+      next.memberId = [...ids][0];
+    }
+  } else if (action === "platnosci") {
     const id = canonicalSessionMemberId_(session);
     if (!id) throw new Error("Brak UUID sesji. Zaloguj się ponownie.");
     next.memberId = id;
@@ -17919,7 +17937,8 @@ const nr =
 
   const cacheKey = [
     String(clubId || ""),
-    nr,
+    canonicalSessionMemberId_(loadAppSession_()),
+    financialRequest_("statystykiMiesiacDni", {numer:nr}).params.memberId,
     sid,
     month
   ].join("|");
