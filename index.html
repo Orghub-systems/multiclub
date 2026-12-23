@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.57';
+  window.APP_BUILD = 'APP v3.58';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -9022,6 +9022,7 @@ async function validateStoredSessionInBackground_(sess) {
       memberId,
       role: res.role,
       loginId: String(res.loginId || res.login).trim(),
+      legacyId: String(res.legacyId || res.loginId || res.login || "").trim(),
       visibleNumber: String(res.visibleNumber || "").trim(),
       grupa: String(res.grupa || "").trim(),
       displayName: String(res.nazwisko || res.name || "").trim(),
@@ -13706,6 +13707,7 @@ async function zaloguj() {
         memberId,
         visibleNumber: String(data.visibleNumber || "").trim(),
         loginId: String(data.login || "").trim(),
+        legacyId: String(data.legacyId || data.login || "").trim(),
         grupa: String(data.grupa || "").trim(),
         pushConsent: !!data.pushConsent,
         emailConsent: !!data.emailConsent,
@@ -15052,38 +15054,16 @@ function updatePlayerPaymentQr({ receiver, accountRaw, amount, title, loading = 
 }
 
 function generateTransferCode(transferType, transferRef) {
-  const klub = String(clubId || "")
-    .trim()
-    .toUpperCase();
-
-  const numer = String(
-    parseInt(
-      String(numerZalogowanego || "").trim(),
-      10
-    ) || ""
-  ).trim();
-
-  const typ = String(transferType || "")
-    .trim()
-    .toUpperCase();
-
-  const ref = String(transferRef || "")
-    .replace(/\D/g, "")
-    .trim();
-
-  if (!klub || !numer) {
-    return "";
-  }
-
-  if (!["S", "Z", "L"].includes(typ)) {
-    return "";
-  }
-
-  if (!ref) {
-    return "";
-  }
-
-  return `${klub}-${numer}-${typ}-${ref}`;
+  const session = loadAppSession_();
+  if (!canonicalSessionMemberId_(session)) return "";
+  const klub = String(clubId || "").trim().toUpperCase();
+  const rawId = String(session.legacyId || session.loginId || "").trim();
+  const typ = String(transferType || "").trim().toUpperCase();
+  const ref = String(transferRef || "").trim();
+  if (!/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(klub) || !/^\d{1,4}$/.test(rawId) || Number(rawId)<=0) return "";
+  if (!["S","Z","L"].includes(typ)) return "";
+  if (typ === "L" ? !/^\d{1,12}$/.test(ref) || Number(ref)<=0 : !/^\d{4}(0[1-9]|1[0-2])$/.test(ref)) return "";
+  return `${klub}-${Number(rawId)}-${typ}-${typ==="L"?String(Number(ref)).padStart(6,"0"):ref}`;
 } 
 
 function closePlayerPaymentPopup() {
