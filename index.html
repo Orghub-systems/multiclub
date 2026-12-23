@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.54';
+  window.APP_BUILD = 'APP v3.55';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -8826,6 +8826,11 @@ function applyTheme_(theme) {
 
 const ORGHUB_SESSION_KEY = "orghub_app_session_v1";
 
+function canonicalSessionMemberId_(data) {
+  const id = String(data?.memberId || data?.member_id || "").trim().toLowerCase();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) ? id : "";
+}
+
 function saveAppSession_(sessionObj) {
   try {
     if (!sessionObj || typeof sessionObj !== "object") return false;
@@ -8852,6 +8857,9 @@ function loadAppSession_() {
 function clearAppSession_() {
   try {
     localStorage.removeItem(ORGHUB_SESSION_KEY);
+    window.currentMemberId = "";
+    window.__platnosciCache = null;
+    window.__prefetch = { t: 0, platnosciP: null, treningiP: null, statystykiP: null };
   } catch (e) {
     console.warn("clearAppSession_ error", e);
   }
@@ -8859,6 +8867,7 @@ function clearAppSession_() {
 
 function applyAppSessionToGlobals_(sess) {
   const s = sess || {};
+  window.currentMemberId = canonicalSessionMemberId_(s);
 
   if (s.clubId) {
     window.clubId = String(s.clubId || "").trim();
@@ -8979,7 +8988,10 @@ async function validateStoredSessionInBackground_(sess) {
       sessionToken: token
     });
 
-    if (!res || res.success !== true || res.valid !== true) {
+    if (loadAppSession_()?.sessionToken !== token || String(window.clubId || clubId || "").trim() !== cid) return false;
+    const memberId = canonicalSessionMemberId_(res);
+    const previousMemberId = canonicalSessionMemberId_(s);
+    if (!res || res.success !== true || res.valid !== true || !memberId || (previousMemberId && previousMemberId !== memberId) || !["zawodnik", "trener", "admin"].includes(res.role) || !String(res.loginId || res.login || "").trim()) {
       clearAppSession_();
 
       numerZalogowanego = null;
@@ -9000,7 +9012,15 @@ async function validateStoredSessionInBackground_(sess) {
 
     const freshSession = {
       ...s,
-      expiresAt: res.expiresAt || s.expiresAt || "",
+      memberId,
+      role: res.role,
+      loginId: String(res.loginId || res.login).trim(),
+      visibleNumber: String(res.visibleNumber || "").trim(),
+      grupa: String(res.grupa || "").trim(),
+      displayName: String(res.nazwisko || res.name || "").trim(),
+      pushConsent: !!res.pushConsent,
+      emailConsent: !!res.emailConsent,
+      expiresAt: res.sessionExpiresAt || res.expiresAt || s.expiresAt || "",
       validatedAt: new Date().toISOString()
     };
     
@@ -9012,7 +9032,8 @@ async function validateStoredSessionInBackground_(sess) {
       freshSession.medicalExamClubFlag = res.medicalExamClubFlag;
     }
     
-    saveAppSession_(freshSession);
+    if (!saveAppSession_(freshSession)) return false;
+    applyAppSessionToGlobals_(freshSession);
     
     const freshRole = String(res.role || s.role || "").trim();
     
@@ -9216,7 +9237,7 @@ async function apiClubGet(action, params = {}) {
 
 // =================== ORG HUB / LOCAL CACHE HELPERS ===================
 
-const ORGHUB_CACHE_PREFIX = "orghub.cache.v1";
+const ORGHUB_CACHE_PREFIX = "orghub.cache.v2";
 
 function orgCacheClubId_() {
   return String(window.clubId || clubId || "").trim().toLowerCase();
@@ -9242,6 +9263,7 @@ function orgCacheKey_(scope, parts = {}) {
   return [
     ORGHUB_CACHE_PREFIX,
     clubKey || "no_club",
+    canonicalSessionMemberId_(loadAppSession_()) || "anonymous",
     scopeKey || "unknown",
     extra || "default"
   ].join(".");
@@ -10023,16 +10045,13 @@ async function startApp_() {
       : null;
 
   if (sessionForThisClub) {
-    applyAppSessionToGlobals_(sessionForThisClub);
-    openPanelFromAppSession_(sessionForThisClub);
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        validateStoredSessionInBackground_(sessionForThisClub).catch(function (e) {
-          console.warn("validateStoredSessionInBackground_ error", e);
-        });
-      });
-    });
+    const sessionValid = await validateStoredSessionInBackground_(sessionForThisClub);
+    const verifiedSession = loadAppSession_();
+    if (sessionValid && verifiedSession?.sessionToken === sessionForThisClub.sessionToken && canonicalSessionMemberId_(verifiedSession)) {
+      openPanelFromAppSession_(verifiedSession);
+    } else {
+      goToView("loginView", { replace: true });
+    }
   } else {
     goToView(effectiveClubId ? "loginView" : "orgHubLandingView", { replace: true });
   }
@@ -13594,6 +13613,12 @@ async function zaloguj() {
       return;
     }
 
+    const memberId = canonicalSessionMemberId_(data);
+    if (!memberId || !data.sessionToken || !["zawodnik", "trener", "admin"].includes(data.role)) {
+      komunikat.innerText = "Nie można potwierdzić tożsamości konta.";
+      return;
+    }
+    window.currentMemberId = memberId;
     komunikat.innerText = "";
 
     if (data.role === "zawodnik") {
@@ -13614,6 +13639,8 @@ async function zaloguj() {
       saveAppSession_({
         clubId: String(window.clubId || localStorage.getItem("clubId") || clubId || "").trim(),
         role: "zawodnik",
+        memberId,
+        visibleNumber: String(data.visibleNumber || "").trim(),
         loginId: String(data.login || "").trim(),
         grupa: String(data.grupa || "").trim(),
         pushConsent: !!data.pushConsent,
@@ -13666,6 +13693,8 @@ async function zaloguj() {
       saveAppSession_({
         clubId: String(window.clubId || localStorage.getItem("clubId") || clubId || "").trim(),
         role: "trener",
+        memberId,
+        visibleNumber: String(data.visibleNumber || "").trim(),
         loginId: String(data.login || login || "").trim(),
         grupa: String(data.grupa || "").trim(),
         displayName: String(data.nazwisko || "").trim(),
@@ -13689,6 +13718,8 @@ async function zaloguj() {
       saveAppSession_({
         clubId: String(window.clubId || localStorage.getItem("clubId") || clubId || "").trim(),
         role: "admin",
+        memberId,
+        visibleNumber: String(data.visibleNumber || "").trim(),
         loginId: String(data.login || login || "").trim(),
         grupa: "",
         displayName: "Administrator",
