@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.61';
+  window.APP_BUILD = 'APP v3.62';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -8831,9 +8831,20 @@ function canonicalSessionMemberId_(data) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) ? id : "";
 }
 
+let appSessionGeneration_ = 0;
+function requestSessionSnapshot_() {
+  const s = loadAppSession_();
+  return {generation:appSessionGeneration_,club:String(clubId||""),id:canonicalSessionMemberId_(s),token:String(s?.sessionToken||"")};
+}
+function assertRequestSession_(snapshot) {
+  const current = requestSessionSnapshot_();
+  if (current.generation !== snapshot.generation || current.club !== snapshot.club || current.id !== snapshot.id || current.token !== snapshot.token) throw new Error("Sesja zmieniła się podczas żądania.");
+}
 function saveAppSession_(sessionObj) {
   try {
     if (!sessionObj || typeof sessionObj !== "object") return false;
+    const previous = loadAppSession_();
+    if (canonicalSessionMemberId_(previous) !== canonicalSessionMemberId_(sessionObj) || previous?.sessionToken !== sessionObj.sessionToken || previous?.clubId !== sessionObj.clubId) appSessionGeneration_++;
     localStorage.setItem(ORGHUB_SESSION_KEY, JSON.stringify(sessionObj));
     return true;
   } catch (e) {
@@ -8855,6 +8866,7 @@ function loadAppSession_() {
 }
 
 function clearAppSession_() {
+  appSessionGeneration_++;
   try {
     localStorage.removeItem(ORGHUB_SESSION_KEY);
     window.currentMemberId = "";
@@ -8863,6 +8875,12 @@ function clearAppSession_() {
     window.__adminPlayersListCache = [];
     window.__adminPlatnosciZawodnikowCache = [];
     window.__adminLastPaymentsRes = null;
+    window.__playerEventsById = {};
+    window.__adminSelectedNr = "";
+    window.__trainerSelectedNr = "";
+    for (const key of Object.keys(localStorage)) {
+      if (/^orghub\.(cache\.v[12]\.|medical-alerts\.v1\.|pendingAdd\.v1\.|admin\.notifications\.count)/.test(key)) localStorage.removeItem(key);
+    }
     window.__trainerPlayersListCache = [];
     window.__adminSelectedMemberId = "";
     window.__trainerSelectedMemberId = "";
@@ -9188,7 +9206,7 @@ async function apiCorePost(payload = {}) {
   // DIAG_END
 
   const body = new URLSearchParams({ ...payload });
-  const res = await fetch(CORE_URL, { method: "POST", body, headers: financial.headers });
+  const res = await fetch(CORE_URL, { method: "POST", body });
 
   // DIAG_START: Panel 2 / CORE response diagnostics
   const contentType = res.headers.get("content-type") || "";
@@ -9291,6 +9309,7 @@ function financialRequest_(action, params) {
 
 async function apiClubGet(action, params = {}) {
   requireClubId();
+  const snapshot = requestSessionSnapshot_();
   params = rosterTargetParams_(action, params);
   const financial = financialRequest_(action, params);
   params = financial.params;
@@ -9305,6 +9324,7 @@ async function apiClubGet(action, params = {}) {
   try {
     const res = await fetch(url.toString(), { cache: "no-store", headers: financial.headers });
     const json = await res.json();
+    assertRequestSession_(snapshot);
 
     const ms = Math.round(performance.now() - startedAt);
     console.log(`[API GET] ${action} | ${ms} ms`, {
@@ -9472,6 +9492,7 @@ function extractGasError_(html) {
 // POST do API klubu z clubId  
 async function apiClubPost(payload = {}) {
   requireClubId();
+  const snapshot = requestSessionSnapshot_();
 
   const startedAt = performance.now();
   const actionName = String(payload?.action || payload?.mode || "POST").trim();
@@ -9488,8 +9509,9 @@ async function apiClubPost(payload = {}) {
   }
 
   try {
-    const res = await fetch(CORE_URL, { method: "POST", body });
+    const res = await fetch(CORE_URL, { method: "POST", body, headers: financial.headers });
     const text = await res.text();
+    assertRequestSession_(snapshot);
 
     let parsed;
     try {
@@ -13158,7 +13180,7 @@ function bindPlayerNotificationsListActions_() {
 }
 
 
-const ADMIN_NOTIFICATIONS_CACHE_KEY = "orghub.admin.notifications.count";
+function adminNotificationsCacheKey_() { return orgCacheKey_("adminNotificationsCount"); }
 
 
 function getAdminNotificationLoginId_() {
@@ -13168,7 +13190,7 @@ function getAdminNotificationLoginId_() {
 
 function readAdminNotificationsCountCache_() {
   try {
-    const raw = localStorage.getItem(ADMIN_NOTIFICATIONS_CACHE_KEY);
+    const raw = localStorage.getItem(adminNotificationsCacheKey_());
     if (!raw) return 0;
 
     const parsed = JSON.parse(raw);
@@ -13181,7 +13203,7 @@ function readAdminNotificationsCountCache_() {
 
 function writeAdminNotificationsCountCache_(count) {
   try {
-    localStorage.setItem(ADMIN_NOTIFICATIONS_CACHE_KEY, JSON.stringify({
+    localStorage.setItem(adminNotificationsCacheKey_(), JSON.stringify({
       count: Math.max(0, Number(count || 0)),
       savedAt: new Date().toISOString()
     }));
