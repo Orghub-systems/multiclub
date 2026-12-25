@@ -5610,7 +5610,7 @@ if (buildChanged) {
         i rozliczenia za wcześniejszy okres.
       </div>
       
-      <div style="font-size:13px; opacity:.8; margin:10px 0 4px 0;">Data zakończenia wydarzenia</div>
+      <div style="font-size:13px; opacity:.8; margin:10px 0 4px 0;">Data zakończenia wydarzenia (czas trwania poniżej 24 h)</div>
       <input id="eventDataEnd" type="date" autocomplete="off" data-autofill="1">
       
       <div style="font-size:13px; opacity:.8; margin:10px 0 4px 0;">Godzina rozpoczęcia</div>
@@ -24595,6 +24595,18 @@ function normalizeEventEndDate_(startDate, endDate, startTime, endTime) {
   return endDate;
 }
 
+const EVENT_DURATION_LIMIT_MESSAGE = "Wydarzenie musi trwać krócej niż 24 godziny. Utwórz oddzielne lub powtarzalne wydarzenia.";
+
+function eventDurationKey_(startDate, endDate, startTime, endTime) {
+  return JSON.stringify([startDate, endDate, startTime, endTime]);
+}
+
+function eventDurationTooLong_(startDate, endDate, startTime, endTime) {
+  const startsAt = new Date(startDate + "T" + startTime + ":00").getTime();
+  const endsAt = new Date(endDate + "T" + endTime + ":00").getTime();
+  return endsAt - startsAt >= 86400000;
+}
+
 function normalizePowolaniNumsInput_(value) {
   return String(value || "")
     .split(/[,;|\n]+/g)
@@ -25404,6 +25416,10 @@ const msg =
   }
 
   dataKoniec = normalizeEventEndDate_(data, dataKoniec, start, end);
+  if (eventDurationTooLong_(data, dataKoniec, start, end)) {
+    if (msg) msg.textContent = "❌ " + EVENT_DURATION_LIMIT_MESSAGE;
+    return;
+  }
   if (dataKoniec === data && start >= end) {
     if (msg) {
       msg.textContent =
@@ -26906,6 +26922,7 @@ async function trainerShowEditPopup(miesiac, col5) {
   if (e) e.value = normalizeTimeForInput_(cached?.end);
   if (r) r.value = cached?.rodzaj || "";
   if (repeatEl) repeatEl.value = "0";
+  if (dEnd) dEnd.dataset.originalDurationKey = eventDurationKey_(d?.value, dEnd.value, s?.value, e?.value);
 
   // 2) reset UI
   resetEditTrenerSelects_();
@@ -26950,6 +26967,7 @@ async function trainerShowEditPopup(miesiac, col5) {
         if (s) s.value = normalizeTimeForInput_(details.godzStart);
         if (e) e.value = normalizeTimeForInput_(details.godzKoniec);
         if (r) r.value = String(details.rodzaj || "");
+        if (dEnd) dEnd.dataset.originalDurationKey = eventDurationKey_(d?.value, dEnd.value, s?.value, e?.value);
 
       const repeatDaysRaw =
       details.repeatDays ??
@@ -27162,6 +27180,12 @@ async function trainerSaveEditEvent() {
       return;
     }
     dataEndISO = normalizeEventEndDate_(dataISO, dataEndISO, start, end);
+    const originalDurationKey = document.getElementById("editEventDataEnd")?.dataset.originalDurationKey;
+    if (eventDurationTooLong_(dataISO, dataEndISO, start, end) &&
+        eventDurationKey_(dataISO, dataEndISO, start, end) !== originalDurationKey) {
+      if (msg) msg.textContent = "❌ " + EVENT_DURATION_LIMIT_MESSAGE;
+      return;
+    }
     if (dataEndISO === dataISO && start >= end) {
       if (msg) msg.textContent = "❌ Godzina końca musi być później niż start.";
       return;
@@ -30385,6 +30409,14 @@ async function adminEventsSaveEvent_() {
       throw new Error(
         "Zakończenie wydarzenia musi być późniejsze niż rozpoczęcie."
       );
+    }
+
+    if (new Date(endsAt).getTime() - new Date(startsAt).getTime() >= 86400000) {
+      const originalStart = adminEventsLocalInputParts_(detail.event.startsAt);
+      const originalEnd = adminEventsLocalInputParts_(detail.event.endsAt);
+      const unchanged = startsAt === adminEventsInputToIso_(originalStart.date, originalStart.time) &&
+        endsAt === adminEventsInputToIso_(originalEnd.date, originalEnd.time);
+      if (!unchanged) throw new Error(EVENT_DURATION_LIMIT_MESSAGE);
     }
 
     const accessMode =
