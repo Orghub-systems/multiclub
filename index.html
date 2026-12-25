@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.63';
+  window.APP_BUILD = 'APP v3.64';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -36408,6 +36408,7 @@ async function adminEditPaymentSettings_() {
     adminFillPaymentSettingsModal_({
       singleTrainingPrice: s.singleTrainingPrice,
       membershipLimit: s.membershipLimit,
+      billingEffectiveMonth: s.billingEffectiveMonth,
       monthlyFees: Array.isArray(s.monthlyFees) ? s.monthlyFees : []
     });
 
@@ -36469,9 +36470,14 @@ function adminShowPaymentSettingsModal_(data) {
       </div>
 
       <label style="display:block; font-size:13px; font-weight:800; margin-bottom:6px;">
-        Cena zajęć dodatkowych
+        Metoda rozliczania
       </label>
-
+      <select id="adminTrainingBillingMethod" disabled onchange="adminUpdateBillingMethod_()" style="width:100%;padding:12px;border-radius:12px;border:1px solid #444;background:#181818;color:#fff;margin-bottom:10px;">
+        <option value="event">Według liczby treningów</option>
+        <option value="hour">Według czasu trwania treningów</option>
+      </select>
+      <div id="adminBillingEffectiveMonth" style="font-size:12px;opacity:.8;margin-bottom:14px;"></div>
+      <label id="adminTrainingPriceLabel" style="display:block;font-size:13px;font-weight:800;margin-bottom:6px;">Cena zajęć dodatkowych (zł/trening)</label>
       <input
         id="adminSingleTrainingPriceInput"
         type="text"
@@ -36494,9 +36500,11 @@ function adminShowPaymentSettingsModal_(data) {
       >
 
       <label style="display:block; font-size:13px; font-weight:800; margin-bottom:6px;">
-        Limit treningów w składce
+        <span id="adminTrainingLimitLabel">Limit treningów w składce</span>
       </label>
-
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:8px;">
+        <input id="adminTrainingNoLimit" type="checkbox" disabled onchange="adminUpdateBillingMethod_()"> Bez limitu w składce
+      </label>
       <input
         id="adminMembershipLimitInput"
         type="text"
@@ -36587,7 +36595,22 @@ function adminSaveClubSeasonSettings_() {
   adminSettingsTodo_();
 }
 
-  function adminFillPaymentSettingsModal_(data) {
+function adminUpdateBillingMethod_() {
+  const hour = document.getElementById("adminTrainingBillingMethod")?.value === "hour";
+  const price = document.getElementById("adminTrainingPriceLabel");
+  const label = document.getElementById("adminTrainingLimitLabel");
+  const input = document.getElementById("adminMembershipLimitInput");
+  if (price) price.textContent = hour ? "Stawka za godzinę (zł/h)" : "Cena zajęć dodatkowych (zł/trening)";
+  if (label) label.textContent = hour ? "Limit godzin w składce" : "Limit treningów w składce";
+  if (input) {
+    input.inputMode = hour ? "decimal" : "numeric";
+    input.placeholder = hour ? "np. 7,5" : "np. 8";
+    input.disabled = Boolean(document.getElementById("adminTrainingNoLimit")?.checked);
+    input.style.opacity = input.disabled ? ".65" : "1";
+  }
+}
+
+function adminFillPaymentSettingsModal_(data) {
   const payload = data || {};
 
   const modal = document.getElementById("adminPaymentSettingsModal");
@@ -36629,20 +36652,37 @@ function adminSaveClubSeasonSettings_() {
   }
 
   const monthlyFees = Array.isArray(payload.monthlyFees) ? payload.monthlyFees : [];
+  const effective = String(payload.billingEffectiveMonth || "");
+  const future = monthlyFees.filter(x => x.monthStart && x.monthStart >= effective).sort((a,b)=>a.monthStart.localeCompare(b.monthStart))[0];
+  const methodSelect = document.getElementById("adminTrainingBillingMethod");
+  const noLimit = document.getElementById("adminTrainingNoLimit");
+  const effectiveText = document.getElementById("adminBillingEffectiveMonth");
+  if (!/^\d{4}-\d{2}-01$/.test(effective) || !future || !["event","hour"].includes(future.trainingBillingMethod)) {
+    if (msg) msg.textContent = "Brak dostępnych przyszłych ustawień rozliczeń. Odśwież aplikację.";
+    if (saveBtn) saveBtn.disabled = true;
+    return;
+  }
+  modal.dataset.effectiveMonth = effective;
+  if (methodSelect) { methodSelect.value = future.trainingBillingMethod; methodSelect.disabled = false; }
+  const hour = future.trainingBillingMethod === "hour";
+  const limit = hour ? future.includedTrainingMinutes : future.includedTrainingCount;
+  if (noLimit) { noLimit.checked = limit === null; noLimit.disabled = false; }
+  if (effectiveText) effectiveText.textContent = "Zmiany od " + adminFormatDatePL_(effective) + ". Bieżące i wcześniejsze miesiące pozostają bez zmian.";
 
   if (singleInput) {
-    singleInput.value = String(payload.singleTrainingPrice ?? "").replace(".", ",");
+    singleInput.value = String(future.singleTrainingPrice ?? "").replace(".", ",");
     singleInput.disabled = false;
     singleInput.style.opacity = "1";
     singleInput.placeholder = "np. 30";
   }
 
   if (limitInput) {
-    limitInput.value = String(payload.membershipLimit ?? "");
+    limitInput.value = limit == null ? "" : String(hour ? Number(limit)/60 : limit).replace(".", ",");
     limitInput.disabled = false;
     limitInput.style.opacity = "1";
     limitInput.placeholder = "np. 8";
   }
+  adminUpdateBillingMethod_();
 
   if (feesBox) {
     feesBox.innerHTML = monthlyFees.length
@@ -36672,6 +36712,8 @@ function adminSaveClubSeasonSettings_() {
                 value="${esc(fee)}"
                 data-label="${esc(label)}"
                 data-col="${Number.isFinite(col) ? col : ""}"
+                data-index="${Number(item.index || i+1)}"
+                ${!item.monthStart || item.monthStart < effective ? "disabled" : ""}
                 style="
                   width:100%;
                   box-sizing:border-box;
@@ -36719,7 +36761,10 @@ function adminClosePaymentSettingsModal_() {
 async function adminSavePaymentSettingsFromModal_() {
   const singleInput = document.getElementById("adminSingleTrainingPriceInput");
   const limitInput = document.getElementById("adminMembershipLimitInput");
-  const feeInputs = Array.from(document.querySelectorAll(".adminMonthlyFeeInput"));
+  const feeInputs = Array.from(document.querySelectorAll(".adminMonthlyFeeInput:not(:disabled)"));
+  const method = document.getElementById("adminTrainingBillingMethod")?.value;
+  const noLimit = Boolean(document.getElementById("adminTrainingNoLimit")?.checked);
+  if (!["event","hour"].includes(method)) return;
 
   const msg = document.getElementById("adminPaymentSettingsMsg");
   const btn = document.getElementById("adminPaymentSaveBtn");
@@ -36740,13 +36785,14 @@ async function adminSavePaymentSettingsFromModal_() {
   const singleTrainingPrice = Number(singleTrainingPriceRaw);
   const membershipLimit = Number(membershipLimitRaw);
 
-  if (!Number.isFinite(singleTrainingPrice) || singleTrainingPrice < 0) {
+  if (!singleTrainingPriceRaw || !Number.isFinite(singleTrainingPrice) || singleTrainingPrice < 0) {
     if (msg) msg.textContent = "❌ Podaj poprawną cenę zajęć dodatkowych.";
     return;
   }
 
-  if (!Number.isFinite(membershipLimit) || membershipLimit < 0 || Math.floor(membershipLimit) !== membershipLimit) {
-    if (msg) msg.textContent = "❌ Limit treningów musi być liczbą całkowitą 0 lub większą.";
+  const minutes = Math.round(membershipLimit*60);
+  if (!noLimit && (!membershipLimitRaw || !Number.isFinite(membershipLimit) || membershipLimit < 0 || (method === "event" ? !Number.isSafeInteger(membershipLimit) || membershipLimit > 2147483647 : !Number.isSafeInteger(minutes) || minutes > 2147483647 || Math.abs(membershipLimit*60-minutes)>0.000001))) {
+    if (msg) msg.textContent = method === "hour" ? "❌ Podaj limit godzin z dokładnością do pełnej minuty, np. 7,5." : "❌ Podaj całkowity limit treningów.";
     return;
   }
 
@@ -36768,6 +36814,7 @@ async function adminSavePaymentSettingsFromModal_() {
     }
 
     monthlyFees.push({
+      index: Number(input.dataset.index),
       label: label,
       col: col,
       fee: fee
@@ -36784,7 +36831,10 @@ async function adminSavePaymentSettingsFromModal_() {
     const saveRes = await apiClubPost({
       action: "adminSaveClubPaymentSettings",
       singleTrainingPrice: singleTrainingPrice,
-      membershipLimit: membershipLimit,
+      trainingBillingMethod: method,
+      noLimit: noLimit,
+      membershipLimit: method === "event" && !noLimit ? membershipLimit : "",
+      includedTrainingMinutes: method === "hour" && !noLimit ? minutes : "",
       monthlyFees: JSON.stringify(monthlyFees)
     });
 
