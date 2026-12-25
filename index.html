@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.62';
+  window.APP_BUILD = 'APP v3.63';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -24558,7 +24558,15 @@ function resetGroups_() {
   updateGroupsSummary_();
 }
 
-function validHour(hhmm) { return /^\d{2}:\d{2}$/.test(hhmm); }
+function validHour(hhmm) { return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(hhmm); }
+function normalizeEventEndDate_(startDate, endDate, startTime, endTime) {
+  if (endDate === startDate && endTime === "00:00" && startTime !== "00:00") {
+    const d = new Date(startDate + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0,10);
+  }
+  return endDate;
+}
 
 function normalizePowolaniNumsInput_(value) {
   return String(value || "")
@@ -25368,7 +25376,8 @@ const msg =
     return;
   }
 
-  if (start >= end) {
+  dataKoniec = normalizeEventEndDate_(data, dataKoniec, start, end);
+  if (dataKoniec === data && start >= end) {
     if (msg) {
       msg.textContent =
         "❌ Koniec musi być później niż start.";
@@ -27084,7 +27093,7 @@ async function trainerSaveEditEvent() {
     }
  
     const dataISO    = (document.getElementById("editEventData")?.value || "").trim();
-    const dataEndISO = (document.getElementById("editEventDataEnd")?.value || "").trim();
+    let dataEndISO = (document.getElementById("editEventDataEnd")?.value || "").trim();
     const start      = (document.getElementById("editEventStart")?.value || "").trim();
     const end        = (document.getElementById("editEventEnd")?.value || "").trim();
     const rodzaj     = (document.getElementById("editEventRodzaj")?.value || "").trim();
@@ -27121,7 +27130,12 @@ async function trainerSaveEditEvent() {
       return;
     }
  
-    if (start >= end) {
+    if (!validHour(start) || !validHour(end)) {
+      if (msg) msg.textContent = "❌ Nieprawidłowa godzina.";
+      return;
+    }
+    dataEndISO = normalizeEventEndDate_(dataISO, dataEndISO, start, end);
+    if (dataEndISO === dataISO && start >= end) {
       if (msg) msg.textContent = "❌ Godzina końca musi być później niż start.";
       return;
     }
@@ -30327,16 +30341,15 @@ async function adminEventsSaveEvent_() {
         )?.value
       );
 
-    const endsAt =
-      adminEventsInputToIso_(
-        document.getElementById(
-          "adminEventEditEndDate"
-        )?.value,
-
-        document.getElementById(
-          "adminEventEditEndTime"
-        )?.value
-      );
+    const endsAt = adminEventsInputToIso_(
+      normalizeEventEndDate_(
+        document.getElementById("adminEventEditStartDate")?.value,
+        document.getElementById("adminEventEditEndDate")?.value,
+        document.getElementById("adminEventEditStartTime")?.value,
+        document.getElementById("adminEventEditEndTime")?.value
+      ),
+      document.getElementById("adminEventEditEndTime")?.value
+    );
 
     if (
       new Date(endsAt).getTime() <=
