@@ -3354,7 +3354,7 @@ body {
 </style>
   
 <script>
-  window.APP_BUILD = 'APP v3.64';
+  window.APP_BUILD = 'APP v3.65';
 
   const APP_BUILD_KEY = 'wersjaApki';
 
@@ -15433,6 +15433,32 @@ function renderPlatnosciMenu(payload) {
   `;
 }
 
+function trainingBillingSummaryHtml_(p) {
+  const b = p?.trainingBilling;
+  if (!b || !["hour","event"].includes(b.method) || p.kind==="lista" || p.typ==="lista" || p.paymentListCharge) return "";
+  const valid = v => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) && Number(v)>=0;
+  if (!valid(b.billingUnits) || !valid(b.rate)) return "";
+  const fmt = v => Number(v).toLocaleString("pl-PL",{maximumFractionDigits:4});
+  const money = v => Number(v).toLocaleString("pl-PL",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const duration = m => {
+    const mins = Number(m), h = Math.floor(mins/60), rem = mins-h*60;
+    return (h ? h+" h" : "") + (rem || !h ? (h?" ":"")+fmt(rem)+" min" : "");
+  };
+  const hour = b.method==="hour";
+  const unit = hour?"h":"treningów";
+  const qty = v => hour ? duration(Number(v)*60) : fmt(v)+" "+unit;
+  const lines = ["Płatne treningi: "+(hour && valid(b.billableMinutes)?duration(b.billableMinutes):qty(b.billingUnits))];
+  if (b.billingMode==="membership") {
+    if (b.noLimit===true) lines.push("Limit w składce: bez limitu");
+    else if (valid(b.includedUnits)) {
+      lines.push("W składce: "+qty(Math.min(Number(b.billingUnits),Number(b.includedUnits)))+" / "+qty(b.includedUnits));
+      lines.push("Pozostały limit: "+qty(Math.max(0,Number(b.includedUnits)-Number(b.billingUnits))));
+    }
+  }
+  if (valid(b.extraUnits)) lines.push("Dodatkowo płatne: "+qty(b.extraUnits)+" × "+money(b.rate)+" zł/"+(hour?"h":"trening")+" = "+money(Number(b.extraUnits)*Number(b.rate))+" zł");
+  return '<div style="border-top:1px solid rgba(255,255,255,.15);margin-top:10px;padding-top:8px;font-size:12px;line-height:1.55;opacity:.9;"><div style="font-weight:800;">Szczegóły naliczenia</div>'+lines.map(x=>'<div>'+x+'</div>').join("")+'</div>';
+}
+
 function renderPlatnosciListInto_(containerId, lista, suma, mode) {
   const div = document.getElementById(containerId);
   if (!div) return;
@@ -15596,6 +15622,7 @@ function renderPlatnosciListInto_(containerId, lista, suma, mode) {
             <div style="margin-top:2px;">${theme.badge}</div>
           </div>
         </div>
+        ${trainingBillingSummaryHtml_(p)}
         ${payBtn}
       </div>
     `;
@@ -31359,6 +31386,7 @@ function renderPaymentTile_(p) {
           <div style="margin-top:2px;">${badge}</div>
         </div>
       </div>
+      ${trainingBillingSummaryHtml_(p)}
       ${btn}
     </div>
   `;
