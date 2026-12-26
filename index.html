@@ -6493,6 +6493,19 @@ if (buildChanged) {
   <button class="full-btn" type="button" onclick="adminOpenSystemPrzelewy()">🏦 System przelewy</button>
   <button class="full-btn" type="button" onclick="adminOpenPlatnosciZawodnikowView()">📩 Płatności zawodników</button>
   <button class="full-btn" type="button" onclick="adminOpenPaymentListsView()">📋 Listy płatności</button>
+  <button class="full-btn" type="button" onclick="adminOpenEventDebtLimit_()">🔒 Blokada zapisów za zaległości</button>
+  <button class="full-btn alt" type="button" onclick="appBack()">⬅ Powrót</button>
+</div>
+
+<div id="adminEventDebtLimitView" class="container hidden">
+  <h1>Blokada zapisów</h1>
+  <div class="card" style="text-align:left;">
+    <label for="adminEventDebtLimitInput" style="display:block;font-weight:800;margin-bottom:8px;">Limit zaległości (zł)</label>
+    <input id="adminEventDebtLimitInput" type="text" inputmode="decimal" autocomplete="off" disabled placeholder="np. 300" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #444;background:#181818;color:#fff;font-size:16px;">
+    <div style="font-size:13px;opacity:.8;line-height:1.5;margin:10px 0;">Po przekroczeniu tej kwoty zawodnik nie może samodzielnie zapisać się na wydarzenie. Po zaksięgowaniu wpłaty blokada ustępuje automatycznie. Puste pole wyłącza blokadę; 0 zł oznacza blokadę przy każdej dodatniej zaległości.</div>
+    <div id="adminEventDebtLimitStatus" role="status" style="font-size:13px;margin:10px 0;"></div>
+    <button id="adminEventDebtLimitSave" class="full-btn" type="button" onclick="adminSaveEventDebtLimit_()" disabled>💾 Zapisz limit</button>
+  </div>
   <button class="full-btn alt" type="button" onclick="appBack()">⬅ Powrót</button>
 </div>
 
@@ -9254,7 +9267,7 @@ function rosterTargetParams_(action, params) {
 }
 
 function isFinancialAction_(action) {
-  return /^(adminPaymentList|system_przelewy_)/.test(action) || new Set(["platnosci","platnosciAdmin","adminGetRozliczanie","adminSetRozliczanie","adminConfirmPlatnosc","adminMarkZwolnionyPlatnosc","adminListaZaleglosciPlatnosci","adminCloseArchivePaymentsScan","adminSendPaymentReminder","adminCancelCharge","adminSaveClubPaymentSettings","adminGetClubPaymentSettings"]).has(action);
+  return /^(adminPaymentList|system_przelewy_)/.test(action) || new Set(["platnosci","platnosciAdmin","adminGetRozliczanie","adminSetRozliczanie","adminConfirmPlatnosc","adminMarkZwolnionyPlatnosc","adminListaZaleglosciPlatnosci","adminCloseArchivePaymentsScan","adminSendPaymentReminder","adminCancelCharge","adminSaveClubPaymentSettings","adminGetClubPaymentSettings","adminGetEventDebtLimit","adminSetEventDebtLimit"]).has(action);
 }
 function financialRequest_(action, params) {
   const stats = ["statystyki","statystykiSezony","statystykiMiesiacDni"].includes(action);
@@ -36445,6 +36458,53 @@ function adminFormatDatePL_(v) {
   return m[3] + "." + m[2] + "." + m[1];
 }
   
+async function adminOpenEventDebtLimit_() {
+  const input = document.getElementById("adminEventDebtLimitInput");
+  const save = document.getElementById("adminEventDebtLimitSave");
+  const msg = document.getElementById("adminEventDebtLimitStatus");
+  const owner = String(clubId);
+  input.value = "";
+  input.disabled = save.disabled = true;
+  msg.textContent = "⏳ Ładowanie ustawień...";
+  goToView("adminEventDebtLimitView");
+  try {
+    const r = await apiClubGet("adminGetEventDebtLimit", {_ts: Date.now()});
+    if (owner !== String(clubId)) return;
+    if (!r?.ok || !Object.prototype.hasOwnProperty.call(r,"eventDebtLimit")) throw new Error(r?.error || "Nie udało się odczytać limitu.");
+    input.value = r.eventDebtLimit == null ? "" : String(r.eventDebtLimit).replace(".",",");
+    msg.textContent = r.eventDebtLimit == null ? "Blokada wyłączona." : "Blokada aktywna powyżej " + input.value + " zł.";
+    input.disabled = save.disabled = false;
+  } catch (e) {
+    if (owner === String(clubId)) msg.textContent = "❌ " + (e?.message || e);
+  }
+}
+
+async function adminSaveEventDebtLimit_() {
+  const input = document.getElementById("adminEventDebtLimitInput");
+  const save = document.getElementById("adminEventDebtLimitSave");
+  const msg = document.getElementById("adminEventDebtLimitStatus");
+  if (save.disabled) return;
+  const raw = input.value.trim().replace(",",".");
+  if (raw !== "" && (!/^\d{1,10}(?:\.\d{1,2})?$/.test(raw) || !Number.isFinite(Number(raw)) || Number(raw)>=10000000000)) {
+    msg.textContent = "❌ Podaj poprawną kwotę (maksymalnie dwa miejsca po przecinku).";
+    return;
+  }
+  const owner = String(clubId);
+  save.disabled = input.disabled = true;
+  msg.textContent = "⏳ Zapisuję...";
+  try {
+    const r = await apiClubPost({action:"adminSetEventDebtLimit",eventDebtLimit:raw});
+    if (owner !== String(clubId)) return;
+    if (!r?.ok || !Object.prototype.hasOwnProperty.call(r,"eventDebtLimit")) throw new Error(r?.error || "Nie udało się zapisać limitu.");
+    input.value = r.eventDebtLimit == null ? "" : String(r.eventDebtLimit).replace(".",",");
+    msg.textContent = r.eventDebtLimit == null ? "✅ Blokada wyłączona." : "✅ Zapisano. Blokada aktywna powyżej " + input.value + " zł.";
+  } catch (e) {
+    if (owner === String(clubId)) msg.textContent = "❌ " + (e?.message || e);
+  } finally {
+    if (owner === String(clubId)) save.disabled = input.disabled = false;
+  }
+}
+
 async function adminEditPaymentSettings_() {
   adminShowPaymentSettingsModal_({
     loading: true
